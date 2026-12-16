@@ -1,0 +1,32 @@
+#SPDX-License-Identifier: MIT-0
+---
+# handlers file for cluster_carolina
+- name: Reiniciar nslcd
+  systemd:
+    name: nslcd
+    state: restarted
+
+- name: Reexportar NFS
+  command: exportfs -ra
+
+- name: Reiniciar autofs
+  systemd:
+    name: autofs
+    state: restarted
+
+- name: Reiniciar munge
+  systemd:
+    name: munge
+    state: restarted
+
+- name: Reiniciar slurmd
+  systemd:
+    name: slurmd
+    state: restarted
+  when: "'clientes' in group_names"
+
+- name: Reiniciar slurmctld
+  systemd:
+    name: slurmctld
+    state: restarted
+  when: "'servidor' in group_names"

@@ -1,0 +1,39 @@
+dn: ou=usuarios,{{ ldap_base }}
+objectClass: organizationalUnit
+ou: usuarios
+
+dn: ou=grupos,{{ ldap_base }}
+objectClass: organizationalUnit
+ou: grupos
+{% for g in ldap_groups %}
+
+dn: cn={{ g.name }},ou=grupos,{{ ldap_base }}
+objectClass: posixGroup
+cn: {{ g.name }}
+gidNumber: {{ g.gid }}
+{% endfor %}
+{% for u in ldap_users %}
+
+dn: uid={{ u.uid }},ou=usuarios,{{ ldap_base }}
+objectClass: inetOrgPerson
+objectClass: posixAccount
+objectClass: shadowAccount
+uid: {{ u.uid }}
+sn: sn{{ u.uid }}
+givenName: {{ u.uid }}
+cn: {{ u.uid }}
+displayName: {{ u.uid }}
+uidNumber: {{ u.uid_number }}
+gidNumber: {{ u.gid_number }}
+userPassword: {{ u.password_hash }}
+loginShell: /bin/bash
+homeDirectory: /home/{{ u.uid }}
+shadowExpire: -1
+shadowFlag: 0
+shadowWarning: 7
+shadowMin: 8
+shadowMax: 999999
+shadowLastChange: 10877
+mail: {{ u.uid }}@{{ ldap_domain }}
+postalCode: {{ u.postal_code }}
+{% endfor %}

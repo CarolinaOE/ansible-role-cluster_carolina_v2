@@ -1,0 +1,33 @@
+#SPDX-License-Identifier: MIT-0
+---
+# defaults file for cluster_carolina
+ldap_server_ip: 172.16.0.10
+ldap_domain: ldap.carolina.local
+ldap_base: dc=ldap,dc=carolina,dc=local
+ldap_admin_pass: "cambiame"
+ldap_org: Carolina
+nfs_network: 172.16.0.0/24
+
+slurm_cluster_name: Cluster_carolina
+slurm_cpus: 2
+slurm_memory: 2048
+slurm_nodes: "compute-0-[1-3]"
+slurm_partitions:
+  - { name: ojeda1, nodes: "compute-0-1", default: "YES" }
+  - { name: ojeda2, nodes: "compute-0-[2-3]", default: "NO" }
+
+cluster_nodes:
+  - { name: compute-0-0, ip: 172.16.0.10 }
+  - { name: compute-0-1, ip: 172.16.0.11 }
+  - { name: compute-0-2, ip: 172.16.0.12 }
+  - { name: compute-0-3, ip: 172.16.0.13 }
+
+ldap_groups:
+  - { name: GA, gid: 501 }
+
+ldap_users:
+  - uid: carolina_01
+    uid_number: 1011
+    gid_number: 501
+    password_hash: "{SSHA}scgy2TQOZ87Z+Uaorx7N06U5beWV83wp"
+    postal_code: 28027

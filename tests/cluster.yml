@@ -1,0 +1,5 @@
+- name: Desplegar clúster LDAP + NFS/autofs + Slurm + Modules
+  hosts: cluster
+  become: yes
+  roles:
+    - CarolinaOE.cluster_carolina

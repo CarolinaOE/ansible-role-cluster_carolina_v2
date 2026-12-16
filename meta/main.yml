@@ -1,0 +1,21 @@
+#SPDX-License-Identifier: MIT-0
+galaxy_info:
+  role_name: cluster_carolina
+  author: CarolinaOE
+  description: Clúster con LDAP, NFS/autofs, Slurm y Environment Modules
+  license: MIT
+  min_ansible_version: "2.9"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+        - noble
+  galaxy_tags:
+    - ldap
+    - nfs
+    - autofs
+    - slurm
+    - cluster
+
+dependencies: []
+

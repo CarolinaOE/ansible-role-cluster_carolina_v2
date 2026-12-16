@@ -1,0 +1,291 @@
+#SPDX-License-Identifier: MIT-0
+---
+# tasks file for cluster_carolina
+# ===== COMÚN =====
+- name: Entradas del clúster en /etc/hosts
+  lineinfile:
+    path: /etc/hosts
+    regexp: '\s{{ item.name }}$'
+    line: "{{ item.ip }} {{ item.name }}"
+  loop: "{{ cluster_nodes }}"
+
+- name: Alias del servidor LDAP en /etc/hosts
+  lineinfile:
+    path: /etc/hosts
+    line: "{{ ldap_server_ip }} {{ ldap_domain }}"
+
+# ===== LDAP SERVIDOR (compute-0-0) =====
+- name: Servidor LDAP
+  when: "'servidor' in group_names"
+  block:
+    - name: Preconfigurar slapd
+      debconf:
+        name: slapd
+        question: "{{ item.q }}"
+        value: "{{ item.v }}"
+        vtype: "{{ item.t }}"
+      loop:
+        - { q: slapd/password1, v: "{{ ldap_admin_pass }}", t: password }
+        - { q: slapd/password2, v: "{{ ldap_admin_pass }}", t: password }
+        - { q: slapd/domain, v: "{{ ldap_domain }}", t: string }
+        - { q: shared/organization, v: "{{ ldap_org }}", t: string }
+      no_log: true
+
+    - name: Instalar slapd y ldap-utils
+      apt:
+        name: [slapd, ldap-utils]
+        state: present
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Generar LDIF (OUs, grupos y usuarios)
+      template:
+        src: cluster.ldif.j2
+        dest: /root/cluster.ldif
+        mode: '0600'
+
+    - name: Cargar LDIF (ignora entradas que ya existen)
+      command: >
+        ldapadd -c -x -D "cn=admin,{{ ldap_base }}" -w "{{ ldap_admin_pass }}"
+        -H ldap://localhost -f /root/cluster.ldif
+      register: ldapadd
+      failed_when: ldapadd.rc not in [0, 68]
+      changed_when: ldapadd.rc == 0
+      no_log: true
+
+# ===== LDAP CLIENTE (los 4 nodos) =====
+- name: Esperar al servidor LDAP
+  wait_for:
+    host: "{{ ldap_server_ip }}"
+    port: 389
+    timeout: 180
+
+- name: Instalar cliente LDAP
+  apt:
+    name: [nslcd, libnss-ldapd, libpam-ldapd, ldap-utils]
+    state: present
+    update_cache: yes
+    cache_valid_time: 3600
+
+- name: Configurar nslcd.conf
+  template:
+    src: nslcd.conf.j2
+    dest: /etc/nslcd.conf
+    owner: root
+    group: nslcd
+    mode: '0640'
+    backup: yes
+  notify: Reiniciar nslcd
+
+- name: NSS passwd con ldap
+  lineinfile:
+    path: /etc/nsswitch.conf
+    regexp: '^passwd:'
+    line: 'passwd:         files systemd ldap'
+  notify: Reiniciar nslcd
+
+- name: NSS group con ldap
+  lineinfile:
+    path: /etc/nsswitch.conf
+    regexp: '^group:'
+    line: 'group:          files systemd ldap'
+  notify: Reiniciar nslcd
+
+- name: Habilitar nslcd
+  systemd:
+    name: nslcd
+    enabled: yes
+
+- meta: flush_handlers
+
+# ===== NFS SERVIDOR (compute-0-0) =====
+- name: Servidor NFS
+  when: "'servidor' in group_names"
+  block:
+    - name: Instalar nfs-kernel-server
+      apt:
+        name: nfs-kernel-server
+        state: present
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Crear directorio de aplicaciones
+      file:
+        path: /export/apps/test/bin
+        state: directory
+        mode: '0755'
+
+    - name: Crear script de prueba test.x
+      copy:
+        dest: /export/apps/test/bin/test.x
+        mode: '0755'
+        content: |
+          #!/bin/bash
+          echo hola $(whoami)
+          echo hoy es $(date)
+
+    - name: Configurar /etc/exports
+      template:
+        src: exports.j2
+        dest: /etc/exports
+        backup: yes
+      notify: Reexportar NFS
+
+    - name: Crear home de los usuarios LDAP
+      file:
+        path: "/home/{{ item.uid }}"
+        state: directory
+        owner: "{{ item.uid_number }}"
+        group: "{{ item.gid_number }}"
+        mode: '0700'
+      loop: "{{ ldap_users }}"
+
+    - name: Iniciar y habilitar NFS
+      systemd:
+        name: nfs-kernel-server
+        state: started
+        enabled: yes
+
+- meta: flush_handlers
+
+# ===== AUTOFS (solo clientes) =====
+- name: Autofs en clientes
+  when: "'clientes' in group_names"
+  block:
+    - name: Instalar nfs-common y autofs
+      apt:
+        name: [nfs-common, autofs]
+        state: present
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Configurar auto.master
+      template:
+        src: auto.master.j2
+        dest: /etc/auto.master
+        backup: yes
+      notify: Reiniciar autofs
+
+    - name: Configurar auto.home
+      template:
+        src: auto.home.j2
+        dest: /etc/auto.home
+        backup: yes
+      notify: Reiniciar autofs
+
+    - name: Configurar auto.share
+      template:
+        src: auto.share.j2
+        dest: /etc/auto.share
+        backup: yes
+      notify: Reiniciar autofs
+
+    - name: Iniciar y habilitar autofs
+      systemd:
+        name: autofs
+        state: started
+        enabled: yes
+
+# ===== SLURM =====
+- name: Instalar munge y Slurm
+  apt:
+    name: "{{ ['munge', 'slurmctld', 'slurm-client'] if 'servidor' in group_names else ['munge', 'slurmd', 'slurm-client'] }}"
+    state: present
+    update_cache: yes
+    cache_valid_time: 3600
+
+- name: Crear clave munge en el servidor
+  command: /usr/sbin/mungekey --create
+  args:
+    creates: /etc/munge/munge.key
+  when: "'servidor' in group_names"
+
+- name: Leer clave munge del servidor
+  slurp:
+    src: /etc/munge/munge.key
+  register: munge_key
+  delegate_to: compute-0-0
+  run_once: true
+
+- name: Distribuir clave munge
+  copy:
+    content: "{{ munge_key.content | b64decode }}"
+    dest: /etc/munge/munge.key
+    owner: munge
+    group: munge
+    mode: '0400'
+  notify: Reiniciar munge
+
+- name: Habilitar munge
+  systemd:
+    name: munge
+    state: started
+    enabled: yes
+
+- name: Directorio de logs de Slurm
+  file:
+    path: /var/log/slurm
+    state: directory
+    owner: "{{ 'slurm' if 'servidor' in group_names else 'root' }}"
+    mode: '0755'
+
+- name: Directorio de estado de slurmctld (servidor)
+  file:
+    path: /var/spool/slurmctld
+    state: directory
+    owner: slurm
+    group: slurm
+    mode: '0755'
+  when: "'servidor' in group_names"
+
+- name: Directorio de spool de slurmd (clientes)
+  file:
+    path: /var/spool/slurmd
+    state: directory
+    owner: root
+    mode: '0755'
+  when: "'clientes' in group_names"
+
+- name: Configurar slurm.conf
+  template:
+    src: slurm.conf.j2
+    dest: /etc/slurm/slurm.conf
+  notify:
+    - Reiniciar slurmctld
+    - Reiniciar slurmd
+
+- meta: flush_handlers
+
+- name: Iniciar slurmctld (servidor)
+  systemd:
+    name: slurmctld
+    state: started
+    enabled: yes
+  when: "'servidor' in group_names"
+
+- name: Iniciar slurmd (clientes)
+  systemd:
+    name: slurmd
+    state: started
+    enabled: yes
+  when: "'clientes' in group_names"
+
+# ===== ENVIRONMENT MODULES =====
+- name: Instalar Environment Modules
+  apt:
+    name: environment-modules
+    state: present
+    update_cache: yes
+    cache_valid_time: 3600
+
+- name: Crear modulefile test en todos los nodos
+  copy:
+    dest: /usr/share/modules/modulefiles/test
+    mode: '0644'
+    content: |
+      #%Module1.0
+      proc ModulesHelp { } {
+        puts stderr "\ttest carga nada"
+      }
+      module-whatis "Entorno para test"
+      prepend-path PATH /export/apps/test/bin

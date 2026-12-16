@@ -1,0 +1,24 @@
+SlurmctldHost=compute-0-0
+ClusterName={{ slurm_cluster_name }}
+SlurmUser=slurm
+SlurmdUser=root
+
+SlurmctldLogFile=/var/log/slurm/slurmctld.log
+SlurmdLogFile=/var/log/slurm/slurmd.log
+SlurmdSpoolDir=/var/spool/slurmd
+StateSaveLocation=/var/spool/slurmctld
+
+SlurmdPort=6818
+SlurmctldPort=6817
+AuthType=auth/munge
+AccountingStorageType=none
+
+ProctrackType=proctrack/linuxproc
+TaskPlugin=task/none
+SchedulerType=sched/backfill
+ReturnToService=2
+
+NodeName={{ slurm_nodes }} CPUs={{ slurm_cpus }} RealMemory={{ slurm_memory }} State=UNKNOWN
+{% for p in slurm_partitions %}
+PartitionName={{ p.name }} Nodes={{ p.nodes }} Default={{ p.default }} MaxTime=INFINITE State=UP
+{% endfor %}
