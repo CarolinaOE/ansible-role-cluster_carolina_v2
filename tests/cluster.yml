@@ -2,4 +2,4 @@
   hosts: cluster
   become: yes
   roles:
-    - CarolinaOE.cluster_carolina
+    - CarolinaOE.cluster_carolina_v2
